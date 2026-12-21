@@ -104,10 +104,23 @@ func TestClaude56ThinkingOnlyAdaptiveAcceptsBlockBinding(t *testing.T) {
 		} {
 			t.Run(model+"_"+tc.name, func(t *testing.T) {
 				payload := []byte(`{"model":"` + model + `","thinking":` + tc.thinking + `, "messages":[{"role":"user","content":"hi"},{"role":"assistant","content":[{"type":"thinking","thinking":"earlier","signature":"` + preservedThinkingTestSignature + `"}]},{"role":"user","content":"continue"}]}`)
-				seenBody, _ := runClaudeExecutorCapture(t, nil, "", false, model, payload)
-				hasBinding := ojson.GetBytes(seenBody, "thinking.block_binding").Exists()
+				bound := applyClaudePreservedThinkingBinding(payload)
+				hasBinding := ojson.GetBytes(bound, "thinking.block_binding").Exists()
 				if hasBinding != tc.wantBinding {
-					t.Fatalf("thinking.block_binding exists = %t, want %t; body=%s", hasBinding, tc.wantBinding, seenBody)
+					t.Fatalf("thinking.block_binding exists = %t, want %t", hasBinding, tc.wantBinding)
+				}
+				// With models#120 installed, thinking normalization converts enabled
+				// and disabled to adaptive before the executor applies the binding.
+				seenBody, _ := runClaudeExecutorCapture(t, nil, "", false, model, payload)
+				wantType := "adaptive"
+				if tc.name == "between_tools" {
+					wantType = "between_tools"
+				}
+				if got := ojson.GetBytes(seenBody, "thinking.type").String(); got != wantType {
+					t.Fatalf("upstream thinking.type = %q, want %q", got, wantType)
+				}
+				if got := ojson.GetBytes(seenBody, "thinking.block_binding").Exists(); got != (wantType == "adaptive") {
+					t.Fatalf("upstream thinking.block_binding exists = %t for %s", got, wantType)
 				}
 			})
 		}
